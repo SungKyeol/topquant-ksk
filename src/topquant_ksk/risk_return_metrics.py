@@ -74,11 +74,14 @@ class YearlyMonthlyERDataFrame(pd.DataFrame):
         plt.show()
 
 
-def get_RiskReturnProfile(rebalencing_ret: pd.DataFrame | pd.Series, cash_return_daily_BenchmarkFrequency: pd.Series, BM_ret: pd.Series | pd.DataFrame | None = None, turnover: pd.Series | pd.DataFrame | None = None):
+def get_RiskReturnProfile(rebalencing_ret: pd.DataFrame | pd.Series, cash_return_daily_BenchmarkFrequency: pd.Series, BM_ret: pd.Series | pd.DataFrame | None = None, turnover: pd.Series | pd.DataFrame | None = None, periods_per_year: int = 252):
     """
     수익률 데이터를 받아 주요 성과 지표를 계산합니다.
     모든 UnderwaterPeriod 계산에 .apply 없는 완전 벡터화 코드를 사용합니다.
+    periods_per_year: 1년의 수익률 개수. 주식 거래일은 252, 매일 거래되는 코인은 365.
     """
+    month = round(periods_per_year / 12)  # 1M Ret 의 수익률 개수
+
     # Series → DataFrame 자동 변환
     if isinstance(rebalencing_ret, pd.Series):
         rebalencing_ret = rebalencing_ret.to_frame('strategy')
@@ -108,17 +111,17 @@ def get_RiskReturnProfile(rebalencing_ret: pd.DataFrame | pd.Series, cash_return
         reset_points = cum_underwater.where(~is_underwater).ffill().fillna(0)
         consecutive_days = cum_underwater - reset_points
         max_days = consecutive_days.max()
-        return (max_days / 252).round(1)
+        return (max_days / periods_per_year).round(1)
 
     # --- 1. 전략(들)에 대한 공통 성과 지표 계산 ---
-    cagr_raw = np.exp(np.log(rebalencing_ret + 1).mean() * 252) - 1  # 소수
+    cagr_raw = np.exp(np.log(rebalencing_ret + 1).mean() * periods_per_year) - 1  # 소수
     CAGR = (cagr_raw).round(3) * 100  # %
-    STD_annualized = (rebalencing_ret.std() * np.sqrt(252)).round(3) * 100
+    STD_annualized = (rebalencing_ret.std() * np.sqrt(periods_per_year)).round(3) * 100
 
     # CAGR 기반 Sharpe: (CAGR_strategy - CAGR_cash) / STD_strategy
     cash_aligned = cash_return_daily_BenchmarkFrequency.reindex(rebalencing_ret.index, method='ffill')
-    cagr_cash = np.exp(np.log(cash_aligned + 1).mean() * 252) - 1
-    std_raw = rebalencing_ret.std() * np.sqrt(252)
+    cagr_cash = np.exp(np.log(cash_aligned + 1).mean() * periods_per_year) - 1
+    std_raw = rebalencing_ret.std() * np.sqrt(periods_per_year)
     Sharpe_Ratio = ((cagr_raw - cagr_cash) / std_raw).round(3)
 
     # ★★★ 주간 승률(Weekly Hit Ratio) 계산 추가 ★★★
@@ -133,11 +136,11 @@ def get_RiskReturnProfile(rebalencing_ret: pd.DataFrame | pd.Series, cash_return
     UnderWaterPeriod = _vectorized_max_underwater_period(pfl_value)
 
     # 기간별 수익률
-    ret_1M = ((rebalencing_ret.iloc[-21:] + 1).prod() - 1).round(3) * 100
-    ret_3M = ((rebalencing_ret.iloc[-21*3:] + 1).prod() - 1).round(3) * 100
-    ret_6M = ((rebalencing_ret.iloc[-21*6:] + 1).prod() - 1).round(3) * 100
-    ret_1Y = ((rebalencing_ret.iloc[-252:] + 1).prod() - 1).round(2) * 100
-    ret_3Y = ((rebalencing_ret.iloc[-252*3:] + 1).prod() - 1).round(2) * 100
+    ret_1M = ((rebalencing_ret.iloc[-month:] + 1).prod() - 1).round(3) * 100
+    ret_3M = ((rebalencing_ret.iloc[-month*3:] + 1).prod() - 1).round(3) * 100
+    ret_6M = ((rebalencing_ret.iloc[-month*6:] + 1).prod() - 1).round(3) * 100
+    ret_1Y = ((rebalencing_ret.iloc[-periods_per_year:] + 1).prod() - 1).round(2) * 100
+    ret_3Y = ((rebalencing_ret.iloc[-periods_per_year*3:] + 1).prod() - 1).round(2) * 100
 
     metrics_list = [
         CAGR, STD_annualized, Weekly_Hit_Ratio, Sharpe_Ratio, MDD, MDD_date, UnderWaterPeriod,
@@ -159,11 +162,11 @@ def get_RiskReturnProfile(rebalencing_ret: pd.DataFrame | pd.Series, cash_return
         aligned_ret, aligned_bm = rebalencing_ret.align(BM_ret, join='inner', axis=0)
 
         # 가. BM_ret 자체의 공통 성과 지표 계산
-        BM_CAGR = round(np.exp(np.log(aligned_bm + 1).mean() * 252) - 1, 3) * 100
-        BM_STD = round(aligned_bm.std() * np.sqrt(252), 3) * 100
+        BM_CAGR = round(np.exp(np.log(aligned_bm + 1).mean() * periods_per_year) - 1, 3) * 100
+        BM_STD = round(aligned_bm.std() * np.sqrt(periods_per_year), 3) * 100
         bm_excess_ret = aligned_bm.subtract(cash_return_daily_BenchmarkFrequency.reindex(aligned_bm.index, method='ffill'))
-        bm_excess_ret_yearly = np.exp(np.log(bm_excess_ret + 1).mean() * 252) - 1
-        BM_Sharpe = round(bm_excess_ret_yearly / (aligned_bm.std() * np.sqrt(252)), 3)
+        bm_excess_ret_yearly = np.exp(np.log(bm_excess_ret + 1).mean() * periods_per_year) - 1
+        BM_Sharpe = round(bm_excess_ret_yearly / (aligned_bm.std() * np.sqrt(periods_per_year)), 3)
         bm_weekly_returns = (aligned_bm + 1).resample('W-FRI').prod() - 1
         BM_Weekly_Hit_Ratio = round((bm_weekly_returns > 0).mean(), 3) * 100
         bm_value = (aligned_bm + 1).cumprod()
@@ -171,18 +174,18 @@ def get_RiskReturnProfile(rebalencing_ret: pd.DataFrame | pd.Series, cash_return
         BM_MDD_date = (bm_value / bm_value.cummax() - 1).idxmin().strftime('%Y-%m')
         # BM_ret(Series)를 DataFrame으로 변환하여 헬퍼 함수 사용 후 값 추출
         BM_UnderWaterPeriod = _vectorized_max_underwater_period(bm_value.to_frame()).iloc[0]
-        BM_ret_1M = round((aligned_bm.iloc[-21:] + 1).prod() - 1, 3) * 100
-        BM_ret_3M = round((aligned_bm.iloc[-21*3:] + 1).prod() - 1, 3) * 100
-        BM_ret_6M = round((aligned_bm.iloc[-21*6:] + 1).prod() - 1, 3) * 100
-        BM_ret_1Y = round((aligned_bm.iloc[-252:] + 1).prod() - 1, 2) * 100
-        BM_ret_3Y = round((aligned_bm.iloc[-252*3:] + 1).prod() - 1, 2) * 100
+        BM_ret_1M = round((aligned_bm.iloc[-month:] + 1).prod() - 1, 3) * 100
+        BM_ret_3M = round((aligned_bm.iloc[-month*3:] + 1).prod() - 1, 3) * 100
+        BM_ret_6M = round((aligned_bm.iloc[-month*6:] + 1).prod() - 1, 3) * 100
+        BM_ret_1Y = round((aligned_bm.iloc[-periods_per_year:] + 1).prod() - 1, 2) * 100
+        BM_ret_3Y = round((aligned_bm.iloc[-periods_per_year*3:] + 1).prod() - 1, 2) * 100
 
         # 나. 전략의 BM_ret 대비 상대 성과 지표 계산
         excess_return_vs_bm = aligned_ret.subtract(aligned_bm, axis=0)
-        tracking_error = excess_return_vs_bm.std() * np.sqrt(252)
+        tracking_error = excess_return_vs_bm.std() * np.sqrt(periods_per_year)
         # CAGR 기반 IR: (CAGR_strategy - CAGR_bm) / tracking_error
-        cagr_strategy = np.exp(np.log(aligned_ret + 1).mean() * 252) - 1
-        cagr_bm = np.exp(np.log(aligned_bm + 1).mean() * 252) - 1
+        cagr_strategy = np.exp(np.log(aligned_ret + 1).mean() * periods_per_year) - 1
+        cagr_bm = np.exp(np.log(aligned_bm + 1).mean() * periods_per_year) - 1
         annualized_excess_return = cagr_strategy - cagr_bm
         information_ratio = (annualized_excess_return / tracking_error).round(3)
         relative_value = (excess_return_vs_bm + 1).cumprod()

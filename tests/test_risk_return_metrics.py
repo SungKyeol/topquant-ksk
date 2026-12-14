@@ -67,6 +67,15 @@ class TestGetRiskReturnProfile:
         result_df = get_RiskReturnProfile(STRAT_RET.to_frame("strategy"), CASH_RET)
         assert len(result_series) == len(result_df)
 
+    def test_periods_per_year_of_a_market_open_every_day(self):
+        # +0.1% a day for two calendar years: 1.001**365 a year, 1.001**30 a month, 1.001**90 in three months
+        ret = pd.Series(0.001, index=pd.date_range("2024-01-01", periods=730, freq="D"))
+        result = get_RiskReturnProfile(ret, ret * 0, periods_per_year=365).iloc[0]
+        assert result["CAGR(%)"] == pytest.approx(44.0)
+        assert result["1M Ret(%)"] == pytest.approx(3.0)
+        assert result["3M Ret(%)"] == pytest.approx(9.4)
+        assert result["1Y Ret(%)"] == pytest.approx(44.0)
+
     def test_weekly_hit_ratio_between_0_and_100(self):
         result = get_RiskReturnProfile(STRAT_RET, CASH_RET)
         ratio = float(result["Weekly Hit Ratio(%)"].iloc[0])
