@@ -11,6 +11,7 @@ profile = get_RiskReturnProfile(
     rebalencing_ret=strategy_daily_returns,           # DataFrame (여러 전략 가능)
     cash_return_daily_BenchmarkFrequency=rf_daily,    # 무위험수익률 Series
     BM_ret=benchmark_daily_returns,                   # Optional: 벤치마크 Series
+    periods_per_year=252,                             # Optional: 1년의 수익률 개수 (코인은 365)
 )
 ```
 
